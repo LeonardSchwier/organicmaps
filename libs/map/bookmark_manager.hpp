@@ -505,6 +505,7 @@ private:
     kml::AreaIdSet const & GetGroupAreaIds(kml::MarkGroupId groupId) const override;
     kml::AreaIdSet const & GetCreatedAreaIds() const override { return m_createdAreas; }
     kml::AreaIdSet const & GetRemovedAreaIds() const override { return m_removedAreas; }
+    kml::AreaIdSet const & GetUpdatedAreaIds() const override { return m_updatedAreas; }
     kml::AreaData const * GetUserArea(kml::AreaId areaId) const override;
 
   private:
@@ -528,6 +529,7 @@ private:
 
     kml::AreaIdSet m_createdAreas;
     kml::AreaIdSet m_removedAreas;
+    kml::AreaIdSet m_updatedAreas;
 
     kml::GroupIdSet m_createdGroups;
     kml::GroupIdSet m_removedGroups;
