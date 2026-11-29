@@ -301,7 +301,7 @@ public class PlacePageController
     final boolean isTrack = result.getBoolean(TARGET_IS_TRACK);
     final long[] ids = {id};
     final long[] none = {};
-    BookmarkManager.INSTANCE.changeBookmarksAndTracksColor(isTrack ? none : ids, isTrack ? ids : none, color);
+    BookmarkManager.INSTANCE.changeBookmarksAndTracksColor(isTrack ? none : ids, isTrack ? ids : none, none, color);
 
     refreshMatchingPlacePage(id, isTrack);
   }
@@ -313,7 +313,7 @@ public class PlacePageController
     final boolean isTrack = result.getBoolean(TARGET_IS_TRACK);
     final long[] ids = {id};
     final long[] none = {};
-    BookmarkManager.INSTANCE.moveBookmarksAndTracks(isTrack ? none : ids, isTrack ? ids : none, categoryId);
+    BookmarkManager.INSTANCE.moveBookmarksAndTracks(isTrack ? none : ids, isTrack ? ids : none, none, categoryId);
 
     refreshMatchingPlacePage(id, isTrack);
   }

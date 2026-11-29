@@ -1256,7 +1256,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
     final long[] bookmarkIds = toLongArray(mViewModel.getBookmarkIds());
     final long[] trackIds = toLongArray(mViewModel.getTrackIds());
     forgetSelectedItems();
-    BookmarkManager.INSTANCE.deleteBookmarksAndTracks(bookmarkIds, trackIds);
+    BookmarkManager.INSTANCE.deleteBookmarksAndTracks(bookmarkIds, trackIds, new long[0]);
     finishMembershipChange();
   }
 
@@ -1287,7 +1287,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
     final long[] bookmarkIds = toLongArray(mViewModel.getBookmarkIds());
     final long[] trackIds = toLongArray(mViewModel.getTrackIds());
     forgetSelectedItems();
-    BookmarkManager.INSTANCE.moveBookmarksAndTracks(bookmarkIds, trackIds, newCategory.getId());
+    BookmarkManager.INSTANCE.moveBookmarksAndTracks(bookmarkIds, trackIds, new long[0], newCategory.getId());
     finishMembershipChange();
   }
 
@@ -1321,7 +1321,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
       return;
 
     BookmarkManager.INSTANCE.changeBookmarksAndTracksColor(toLongArray(mViewModel.getBookmarkIds()),
-                                                           toLongArray(mViewModel.getTrackIds()), color);
+                                                           toLongArray(mViewModel.getTrackIds()), new long[0], color);
     // No id and no count changed, so no refresh from the core - but every batch action ends the same way.
     exitSelectionMode();
   }
