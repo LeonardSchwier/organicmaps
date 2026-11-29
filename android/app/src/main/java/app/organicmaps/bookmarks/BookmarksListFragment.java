@@ -1108,6 +1108,11 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
     EditBookmarkFragment.editTrack(track.getCategoryId(), track.getTrackId(), getChildFragmentManager());
   }
 
+  private void onAreaEditActionSelected(@NonNull AreaInfo area)
+  {
+    EditBookmarkFragment.editArea(area.getCategoryId(), area.getAreaId(), getChildFragmentManager());
+  }
+
   private void onDeleteActionSelected()
   {
     if (!mViewModel.hasFocusedItem())
@@ -1469,6 +1474,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
   private ArrayList<MenuBottomSheetItem> getAreaMenuItems(@NonNull AreaInfo area)
   {
     ArrayList<MenuBottomSheetItem> items = new ArrayList<>();
+    items.add(new MenuBottomSheetItem(R.string.edit, R.drawable.ic_edit, () -> onAreaEditActionSelected(area)));
     final boolean visible = area.isVisible();
     items.add(new MenuBottomSheetItem(visible ? R.string.hide : R.string.show,
                                       visible ? R.drawable.ic_hide : R.drawable.ic_show,

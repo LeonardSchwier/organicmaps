@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import androidx.annotation.StringRes
 import app.organicmaps.R
+import app.organicmaps.sdk.bookmarks.data.AreaInfo
 import app.organicmaps.sdk.bookmarks.data.BookmarkCategory
 import app.organicmaps.sdk.bookmarks.data.BookmarkInfo
 import app.organicmaps.sdk.bookmarks.data.BookmarkManager
@@ -12,8 +13,8 @@ import app.organicmaps.sdk.bookmarks.data.Track
 import app.organicmaps.utils.Graphics
 
 /**
- * Uniform view over the two things the bookmark editor edits: a bookmark (icon + color)
- * or a track (color only). Encapsulates model access, save/delete flows and swatch drawing
+ * Uniform view over the things the bookmark editor edits: a bookmark (icon + color),
+ * a track or an area (color and visibility). Encapsulates model access, save/delete flows and swatch drawing
  * so the fragment can drop its `when (type)` branches.
  */
 internal sealed interface EditTarget {
@@ -34,6 +35,14 @@ internal sealed interface EditTarget {
     fun save(newName: String, newDescription: String, category: BookmarkCategory): Boolean
 
     fun delete()
+}
+
+/** A target hidden on the map on its own, independently of its category. */
+internal interface VisibilityEditTarget : EditTarget {
+    var stagedVisibility: Boolean
+
+    /** Runs after the rest is saved. */
+    fun applyStagedVisibility()
 }
 
 internal class BookmarkEditTarget(private val info: BookmarkInfo) : EditTarget {
@@ -71,14 +80,14 @@ internal class BookmarkEditTarget(private val info: BookmarkInfo) : EditTarget {
     }
 }
 
-internal class TrackEditTarget(private val data: Track) : EditTarget {
+internal class TrackEditTarget(private val data: Track) : VisibilityEditTarget {
     override val id: Long get() = data.trackId
     override val name: String get() = data.name
     override val description: String get() = data.description
     override val toolbarTitleRes: Int = R.string.edit_track
     override var color: Int = data.color
 
-    var stagedVisibility: Boolean = data.isVisible
+    override var stagedVisibility: Boolean = data.isVisible
 
     override fun buildSwatch(context: Context): Drawable = Graphics.drawCircle(
         color,
@@ -103,11 +112,58 @@ internal class TrackEditTarget(private val data: Track) : EditTarget {
     }
 
     /** Hiding the selected track closes its Place Page, so this runs after the rest is persisted. */
-    fun applyStagedVisibility() {
+    override fun applyStagedVisibility() {
         if (stagedVisibility != data.isVisible) data.setVisibility(stagedVisibility)
     }
 
     override fun delete() {
         BookmarkManager.INSTANCE.deleteTrack(data.trackId)
+    }
+}
+
+internal class AreaEditTarget(private val data: AreaInfo) : VisibilityEditTarget {
+    override val id: Long get() = data.areaId
+    override val name: String get() = data.name
+    override val description: String get() = data.description
+    override val toolbarTitleRes: Int = R.string.edit_area
+    override var color: Int = data.color
+    override var stagedVisibility: Boolean = data.isVisible
+
+    override fun buildSwatch(context: Context): Drawable = Graphics.drawCircle(
+        color,
+        R.dimen.track_circle_size,
+        context.resources,
+    )
+
+    override fun isNewlyCreated(unknownPlaceName: String): Boolean = false
+
+    override fun isDirty(newName: String, newDescription: String, category: BookmarkCategory): Boolean =
+        newName != data.name ||
+            newDescription != data.description ||
+            category.id != data.categoryId ||
+            color != data.color ||
+            stagedVisibility != data.isVisible
+
+    // Every change sends the whole area to the renderer again, so only the changed parts are saved.
+    override fun save(newName: String, newDescription: String, category: BookmarkCategory): Boolean {
+        val ids = longArrayOf(data.areaId)
+        val none = longArrayOf()
+        val movedFromCategory = data.categoryId != category.id
+        if (movedFromCategory) BookmarkManager.INSTANCE.moveBookmarksAndTracks(none, none, ids, category.id)
+        if (newName != data.name || newDescription != data.description) {
+            BookmarkManager.INSTANCE.setAreaParams(data.areaId, newName, newDescription)
+        }
+        if (color != data.color) BookmarkManager.INSTANCE.changeBookmarksAndTracksColor(none, none, ids, color)
+        return movedFromCategory
+    }
+
+    override fun applyStagedVisibility() {
+        if (stagedVisibility != data.isVisible) {
+            BookmarkManager.INSTANCE.setAreaVisibility(data.areaId, stagedVisibility)
+        }
+    }
+
+    override fun delete() {
+        BookmarkManager.INSTANCE.deleteArea(data.areaId)
     }
 }
