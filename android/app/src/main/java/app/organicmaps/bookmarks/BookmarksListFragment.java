@@ -33,6 +33,7 @@ import app.organicmaps.MwmApplication;
 import app.organicmaps.R;
 import app.organicmaps.base.BaseMwmRecyclerFragment;
 import app.organicmaps.dialog.DeleteConfirmationDialogFragment;
+import app.organicmaps.sdk.bookmarks.data.AreaInfo;
 import app.organicmaps.sdk.bookmarks.data.BookmarkCategory;
 import app.organicmaps.sdk.bookmarks.data.BookmarkInfo;
 import app.organicmaps.sdk.bookmarks.data.BookmarkManager;
@@ -71,6 +72,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
   private static final long SELECTION_ACTIONS_ANIMATION_MS = 300;
   private static final String BOOKMARKS_MENU_ID = "BOOKMARKS_MENU_BOTTOM_SHEET";
   private static final String TRACK_MENU_ID = "TRACK_MENU_BOTTOM_SHEET";
+  private static final String AREA_MENU_ID = "AREA_MENU_BOTTOM_SHEET";
   private static final String OPTIONS_MENU_ID = "OPTIONS_MENU_BOTTOM_SHEET";
   private static final String DELETE_SELECTED_REQUEST_KEY = "DeleteSelectedBookmarksConfirmation";
 
@@ -268,7 +270,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
 
     getChildFragmentManager().setFragmentResultListener(DeleteConfirmationDialogFragment.REQUEST_KEY,
                                                         getViewLifecycleOwner(),
-                                                        (key, result) -> onDeleteTrackConfirmed());
+                                                        (key, result) -> onDeleteFocusedItemConfirmed());
 
     getChildFragmentManager().setFragmentResultListener(DELETE_SELECTED_REQUEST_KEY, getViewLifecycleOwner(),
                                                         (key, result) -> onDeleteSelectionConfirmed());
@@ -381,7 +383,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
     adapter.setOnClickListener((v, position) -> onItemClick(position));
     adapter.setOnLongClickListener((v, position) -> onItemLongClick(position));
     adapter.setMoreListener((v, position) -> onItemMore(position));
-    adapter.setEyeListener((v, position) -> onToggleTrackVisibilityAt(position));
+    adapter.setEyeListener((v, position) -> onToggleVisibilityAt(position));
     adapter.setIconClickListener(this::showColorDialog);
     adapter.setSelectionStateProvider(this);
   }
@@ -784,12 +786,12 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
 
   /**
    * The adapter always renders the description row, so {@link #isEmpty()} stays false even for a category
-   * without a single bookmark or track.
+   * without a single bookmark, track or area.
    */
   private boolean hasSelectableItems()
   {
     final BookmarkCategory category = mCategoryDataSource.getData();
-    return category.getBookmarksCount() > 0 || category.getTracksCount() > 0;
+    return category.getBookmarksCount() > 0 || category.getTracksCount() > 0 || category.getAreasCount() > 0;
   }
 
   private boolean isEmptySearchResults()
@@ -827,6 +829,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
     }
     case BookmarkListAdapter.TYPE_BOOKMARK -> onBookmarkClicked(position, intent, adapter);
     case BookmarkListAdapter.TYPE_TRACK -> onTrackClicked(position, intent, adapter);
+    case BookmarkListAdapter.TYPE_AREA -> onAreaClicked(position, intent, adapter);
     }
 
     intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -844,6 +847,13 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
     final Track track = (Track) adapter.getItem(position);
     i.putExtra(MwmActivity.EXTRA_CATEGORY_ID, track.getCategoryId());
     i.putExtra(MwmActivity.EXTRA_TRACK_ID, track.getTrackId());
+  }
+
+  private void onAreaClicked(int position, @NonNull Intent i, @NonNull BookmarkListAdapter adapter)
+  {
+    final AreaInfo area = (AreaInfo) adapter.getItem(position);
+    i.putExtra(MwmActivity.EXTRA_CATEGORY_ID, area.getCategoryId());
+    i.putExtra(MwmActivity.EXTRA_AREA_ID, area.getAreaId());
   }
 
   private void onBookmarkClicked(int position, @NonNull Intent i, @NonNull BookmarkListAdapter adapter)
@@ -873,6 +883,12 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
       final BookmarkInfo bookmark = (BookmarkInfo) item;
       mViewModel.focusItem(bookmark.getBookmarkId(), itemType);
       ColorPickerFragment.show(getChildFragmentManager(), bookmark.getIcon().argb());
+    }
+    else if (itemType == BookmarkListAdapter.TYPE_AREA)
+    {
+      final AreaInfo area = (AreaInfo) item;
+      mViewModel.focusItem(area.getAreaId(), itemType);
+      ColorPickerFragment.show(getChildFragmentManager(), area.getColor());
     }
     else
     {
@@ -914,6 +930,15 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
         {
           final Icon newIcon = new Icon(color, bookmark.getIcon().getType());
           bookmark.update(bookmark.getName(), newIcon, bookmark.getDescription());
+          adapter.notifyItemChanged(position);
+        }
+      }
+      else if (item instanceof AreaInfo area)
+      {
+        if (area.getColor() != color)
+        {
+          BookmarkManager.INSTANCE.changeBookmarksAndTracksColor(new long[0], new long[0],
+                                                                 new long[] {area.getAreaId()}, color);
           adapter.notifyItemChanged(position);
         }
       }
@@ -973,19 +998,32 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
       MenuBottomSheetFragment.newInstance(TRACK_MENU_ID, track.getName())
           .show(getChildFragmentManager(), TRACK_MENU_ID);
       break;
+
+    case BookmarkListAdapter.TYPE_AREA:
+      final AreaInfo area = (AreaInfo) item;
+      mViewModel.focusItem(area.getAreaId(), itemType);
+      MenuBottomSheetFragment.newInstance(AREA_MENU_ID, getAreaDisplayName(area))
+          .show(getChildFragmentManager(), AREA_MENU_ID);
+      break;
     }
   }
 
-  private int getSelectedTrackPosition()
+  @NonNull
+  private String getAreaDisplayName(@NonNull AreaInfo area)
   {
-    if (!mViewModel.hasFocusedItem() || mViewModel.getFocusedItemType() != BookmarkListAdapter.TYPE_TRACK)
+    return area.getName().isEmpty() ? getString(R.string.unnamed_area) : area.getName();
+  }
+
+  private int getFocusedPosition(int itemType)
+  {
+    if (!mViewModel.hasFocusedItem() || mViewModel.getFocusedItemType() != itemType)
       return -1;
-    return getAdapter().getPositionById(mViewModel.getFocusedItemId(), BookmarkListAdapter.TYPE_TRACK);
+    return getAdapter().getPositionById(mViewModel.getFocusedItemId(), itemType);
   }
 
   private void onDeleteTrackSelected()
   {
-    final int position = getSelectedTrackPosition();
+    final int position = getFocusedPosition(BookmarkListAdapter.TYPE_TRACK);
     if (position == -1)
       return;
     final Track track = (Track) getAdapter().getItem(position);
@@ -993,27 +1031,53 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
                                                 getString(R.string.delete_track_dialog_title, track.getName()));
   }
 
-  private void onDeleteTrackConfirmed()
+  private void onDeleteAreaSelected()
   {
-    if (getSelectedTrackPosition() == -1)
+    final int position = getFocusedPosition(BookmarkListAdapter.TYPE_AREA);
+    if (position == -1)
       return;
-    final long trackId = mViewModel.getFocusedItemId();
-    deleteBookmarkListItem(trackId, BookmarkListAdapter.TYPE_TRACK,
-                           () -> BookmarkManager.INSTANCE.deleteTrack(trackId));
+    final AreaInfo area = (AreaInfo) getAdapter().getItem(position);
+    DeleteConfirmationDialogFragment.showDialog(
+        getChildFragmentManager(), getString(R.string.delete_track_dialog_title, getAreaDisplayName(area)));
   }
 
-  private void onToggleTrackVisibilityAt(int position)
+  private void onDeleteFocusedItemConfirmed()
+  {
+    final int itemType = mViewModel.getFocusedItemType();
+    if (getFocusedPosition(itemType) == -1)
+      return;
+    final long itemId = mViewModel.getFocusedItemId();
+    if (itemType == BookmarkListAdapter.TYPE_TRACK)
+      deleteBookmarkListItem(itemId, itemType, () -> BookmarkManager.INSTANCE.deleteTrack(itemId));
+    else if (itemType == BookmarkListAdapter.TYPE_AREA)
+      deleteBookmarkListItem(itemId, itemType, () -> BookmarkManager.INSTANCE.deleteArea(itemId));
+  }
+
+  private void onToggleVisibilityAt(int position)
   {
     final BookmarkListAdapter adapter = getAdapter();
-    if (position == -1 || adapter.getItemViewType(position) != BookmarkListAdapter.TYPE_TRACK)
+    if (position == -1)
       return;
-    ((Track) adapter.getItem(position)).toggleVisibility();
+    final int itemType = adapter.getItemViewType(position);
+    if (itemType == BookmarkListAdapter.TYPE_TRACK)
+    {
+      ((Track) adapter.getItem(position)).toggleVisibility();
+    }
+    else if (itemType == BookmarkListAdapter.TYPE_AREA)
+    {
+      final AreaInfo area = (AreaInfo) adapter.getItem(position);
+      BookmarkManager.INSTANCE.setAreaVisibility(area.getAreaId(), !area.isVisible());
+    }
+    else
+    {
+      return;
+    }
     adapter.notifyItemChanged(position);
   }
 
-  private void onToggleTrackVisibility(long trackId)
+  private void onToggleVisibility(long itemId, int itemType)
   {
-    onToggleTrackVisibilityAt(getAdapter().getPositionById(trackId, BookmarkListAdapter.TYPE_TRACK));
+    onToggleVisibilityAt(getAdapter().getPositionById(itemId, itemType));
   }
 
   private void onShareActionSelected()
@@ -1101,12 +1165,8 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
   @Override
   public boolean isSelected(int itemType, long itemId)
   {
-    // Bookmark and track ids are numbered independently.
-    if (itemType == BookmarkListAdapter.TYPE_BOOKMARK)
-      return mViewModel.getBookmarkIds().contains(itemId);
-    if (itemType == BookmarkListAdapter.TYPE_TRACK)
-      return mViewModel.getTrackIds().contains(itemId);
-    return false;
+    // Bookmark, track and area ids are numbered independently.
+    return mViewModel.idsOf(itemType).contains(itemId);
   }
 
   private void setSelectionMode(boolean enabled)
@@ -1142,7 +1202,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
 
     final BookmarkListAdapter adapter = getAdapter();
     if (selected)
-      adapter.collectSelectableIds(mViewModel.getBookmarkIds(), mViewModel.getTrackIds());
+      adapter.collectSelectableIds(mViewModel.getBookmarkIds(), mViewModel.getTrackIds(), mViewModel.getAreaIds());
 
     adapter.notifyDataSetChanged();
     updateSelectionCountUi();
@@ -1158,9 +1218,7 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
     if (itemId == -1)
       return;
 
-    final Set<Long> ids = adapter.getItemViewType(position) == BookmarkListAdapter.TYPE_BOOKMARK
-                            ? mViewModel.getBookmarkIds()
-                            : mViewModel.getTrackIds();
+    final Set<Long> ids = mViewModel.idsOf(adapter.getItemViewType(position));
     if (!ids.remove(itemId))
       ids.add(itemId);
 
@@ -1178,6 +1236,8 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
       retainAll(mViewModel.getBookmarkIds(), category.getBookmarkIds());
     if (!mViewModel.getTrackIds().isEmpty())
       retainAll(mViewModel.getTrackIds(), category.getTrackIds());
+    if (!mViewModel.getAreaIds().isEmpty())
+      retainAll(mViewModel.getAreaIds(), category.getAreaIds());
   }
 
   private static void retainAll(@NonNull Set<Long> ids, @NonNull long[] existing)
@@ -1255,8 +1315,9 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
 
     final long[] bookmarkIds = toLongArray(mViewModel.getBookmarkIds());
     final long[] trackIds = toLongArray(mViewModel.getTrackIds());
+    final long[] areaIds = toLongArray(mViewModel.getAreaIds());
     forgetSelectedItems();
-    BookmarkManager.INSTANCE.deleteBookmarksAndTracks(bookmarkIds, trackIds, new long[0]);
+    BookmarkManager.INSTANCE.deleteBookmarksAndTracks(bookmarkIds, trackIds, areaIds);
     finishMembershipChange();
   }
 
@@ -1286,8 +1347,9 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
 
     final long[] bookmarkIds = toLongArray(mViewModel.getBookmarkIds());
     final long[] trackIds = toLongArray(mViewModel.getTrackIds());
+    final long[] areaIds = toLongArray(mViewModel.getAreaIds());
     forgetSelectedItems();
-    BookmarkManager.INSTANCE.moveBookmarksAndTracks(bookmarkIds, trackIds, new long[0], newCategory.getId());
+    BookmarkManager.INSTANCE.moveBookmarksAndTracks(bookmarkIds, trackIds, areaIds, newCategory.getId());
     finishMembershipChange();
   }
 
@@ -1312,6 +1374,12 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
       if (BookmarkManager.INSTANCE.hasTrack(trackId))
         return BookmarkManager.INSTANCE.getTrack(trackId).getColor();
     }
+    for (long areaId : mViewModel.getAreaIds())
+    {
+      final AreaInfo area = BookmarkManager.INSTANCE.getAreaInfo(areaId);
+      if (area != null)
+        return area.getColor();
+    }
     return BookmarkManager.INSTANCE.getLastEditedColor();
   }
 
@@ -1321,7 +1389,8 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
       return;
 
     BookmarkManager.INSTANCE.changeBookmarksAndTracksColor(toLongArray(mViewModel.getBookmarkIds()),
-                                                           toLongArray(mViewModel.getTrackIds()), new long[0], color);
+                                                           toLongArray(mViewModel.getTrackIds()),
+                                                           toLongArray(mViewModel.getAreaIds()), color);
     // No id and no count changed, so no refresh from the core - but every batch action ends the same way.
     exitSelectionMode();
   }
@@ -1391,9 +1460,20 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
     final boolean visible = track.isVisible();
     items.add(new MenuBottomSheetItem(visible ? R.string.hide_track : R.string.show_track,
                                       visible ? R.drawable.ic_hide : R.drawable.ic_show,
-                                      () -> onToggleTrackVisibility(track.getTrackId())));
+                                      () -> onToggleVisibility(track.getTrackId(), BookmarkListAdapter.TYPE_TRACK)));
     items.addAll(ExportMenuItems.create(fileType -> onShareTrackSelected(track.getTrackId(), fileType)));
     items.add(new MenuBottomSheetItem(R.string.delete, R.drawable.ic_delete, this::onDeleteTrackSelected));
+    return items;
+  }
+
+  private ArrayList<MenuBottomSheetItem> getAreaMenuItems(@NonNull AreaInfo area)
+  {
+    ArrayList<MenuBottomSheetItem> items = new ArrayList<>();
+    final boolean visible = area.isVisible();
+    items.add(new MenuBottomSheetItem(visible ? R.string.hide : R.string.show,
+                                      visible ? R.drawable.ic_hide : R.drawable.ic_show,
+                                      () -> onToggleVisibility(area.getAreaId(), BookmarkListAdapter.TYPE_AREA)));
+    items.add(new MenuBottomSheetItem(R.string.delete, R.drawable.ic_delete, this::onDeleteAreaSelected));
     return items;
   }
 
@@ -1552,6 +1632,12 @@ public class BookmarksListFragment extends BaseMwmRecyclerFragment<BookmarkListA
         return null;
       final Track track = BookmarkManager.INSTANCE.getTrack(mViewModel.getFocusedItemId());
       return getTrackMenuItems(track);
+    }
+    if (id.equals(AREA_MENU_ID))
+    {
+      final AreaInfo area =
+          mViewModel.hasFocusedItem() ? BookmarkManager.INSTANCE.getAreaInfo(mViewModel.getFocusedItemId()) : null;
+      return area == null ? null : getAreaMenuItems(area);
     }
     if (id.equals(OPTIONS_MENU_ID))
       return getOptionsMenuItems();
