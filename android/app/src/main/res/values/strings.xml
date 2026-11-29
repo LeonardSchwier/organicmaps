@@ -189,6 +189,8 @@
     <string name="osm_log_out_confirmation">Are you sure you want to log out of your OpenStreetMap account?</string>
     <!-- Title for tracks category in bookmarks manager -->
     <string name="tracks_title">Tracks</string>
+    <!-- Title for the section of imported polygon areas (zones or regions) in a bookmark list -->
+    <string name="areas_title">Areas</string>
     <!-- Length of track in cell that describes route -->
     <string name="length">Length</string>
     <string name="share_my_location">Share My Location</string>
@@ -862,6 +864,8 @@
     <string name="error_no_file_manager_app">Unable to display folder selection dialog because no suitable app is installed on your device. Please install a file manager app and try again.</string>
     <string name="choose_color">Choose Color</string>
     <string name="edit_track">Edit Track</string>
+    <!-- Title of the screen editing an imported polygon area (zone or region) of a bookmark list -->
+    <string name="edit_area">Edit Area</string>
     <string name="uri_open_location_failed">No app installed that can open the location</string>
     <!-- Setting option to sync the app's theme with the operating system's dark/light mode -->
     <string name="follow_system">Follow the system</string>
@@ -891,6 +895,10 @@
     <!-- SECTION: Uncategorized -->
     <!-- Short label of the user's position marker on the elevation profile chart. Where a bare pronoun would be unnatural or gendered, a location noun ("My location") is preferred. -->
     <string name="you">You</string>
+
+    <!-- SECTION: Qt UI strings -->
+    <!-- Placeholder for an imported polygon area without a name. -->
+    <string name="unnamed_area">No name</string>
 
     <!-- SECTION: gps strings -->
     <!-- Editor section title that shows recently used categories (types of objects) when adding a place on the map -->
