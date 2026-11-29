@@ -6153,6 +6153,11 @@ vi = Dấu vết
 zh-Hans = 轨迹
 zh-Hant = 軌跡
 
+[areas_title]
+comment = Title for the section of imported polygon areas (zones or regions) in a bookmark list
+tags = android-app
+en = Areas
+
 [length]
 comment = Length of track in cell that describes route
 tags = android-app,apple-maps
@@ -40262,6 +40267,11 @@ vi = Chỉnh sửa tuyến đường
 zh-Hans = 编辑轨迹
 zh-Hant = 編輯軌跡
 
+[edit_area]
+comment = Title of the screen editing an imported polygon area (zone or region) of a bookmark list
+tags = android-app
+en = Edit Area
+
 [uri_open_location_failed]
 tags = android-app
 en = No app installed that can open the location
@@ -44240,7 +44250,7 @@ en = No name
 
 [unnamed_area]
 comment = Placeholder for an imported polygon area without a name.
-tags = qt
+tags = android-app,qt
 en = No name
 af = Geen naam
 ar = لا يوجد اسم
