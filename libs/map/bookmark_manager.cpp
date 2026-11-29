@@ -531,6 +531,74 @@ kml::AreaIdSet const & BookmarkManager::GetAreaIds(kml::MarkGroupId groupId) con
   return GetGroup(groupId)->GetUserAreas();
 }
 
+kml::MarkGroupId BookmarkManager::GetAreaGroupId(kml::AreaId areaId) const
+{
+  CHECK_THREAD_CHECKER(m_threadChecker, ());
+  for (auto const & [groupId, category] : m_categories)
+    if (category->GetUserAreas().contains(areaId))
+      return groupId;
+  return kml::kInvalidMarkGroupId;
+}
+
+m2::RectD BookmarkManager::GetAreaRect(kml::AreaId areaId) const
+{
+  CHECK_THREAD_CHECKER(m_threadChecker, ());
+  auto const * area = GetArea(areaId);
+  CHECK(area, (areaId));
+  m2::RectD rect;
+  for (auto const & polygon : area->m_polygons)
+  {
+    ASSERT_GREATER_OR_EQUAL(polygon.m_outer.size(), 3, (areaId));
+    for (auto const & point : polygon.m_outer)
+      rect.Add(mercator::FromLatLon(point.m_latLon));
+    // Holes may lie outside their shell.
+    for (auto const & hole : polygon.m_holes)
+      for (auto const & point : hole)
+        rect.Add(mercator::FromLatLon(point.m_latLon));
+  }
+  return rect;
+}
+
+kml::AreaData * BookmarkManager::GetAreaForEdit(kml::AreaId areaId)
+{
+  CHECK_THREAD_CHECKER(m_threadChecker, ());
+  auto const it = m_areas.find(areaId);
+  if (it == m_areas.end())
+    return nullptr;
+  m_changesTracker.OnUpdateArea(areaId);
+  return &it->second;
+}
+
+void BookmarkManager::DeleteArea(kml::AreaId areaId)
+{
+  CHECK_THREAD_CHECKER(m_threadChecker, ());
+  auto const it = m_areas.find(areaId);
+  CHECK(it != m_areas.end(), (areaId));
+  GetBmCategory(GetAreaGroupId(areaId))->DetachArea(areaId);
+  m_changesTracker.OnDeleteArea(areaId);
+  m_areas.erase(it);
+}
+
+void BookmarkManager::MoveArea(kml::AreaId areaId, kml::MarkGroupId curGroupId, kml::MarkGroupId newGroupId)
+{
+  CHECK_THREAD_CHECKER(m_threadChecker, ());
+  GetBmCategory(curGroupId)->DetachArea(areaId);
+  GetBmCategory(newGroupId)->AttachArea(areaId);
+  // A hidden category doesn't have its areas in the drape engine, so the moved area is sent again.
+  m_changesTracker.OnUpdateArea(areaId);
+
+  SetLastEditedBmCategory(newGroupId);
+}
+
+void BookmarkManager::SetAreaVisibility(kml::AreaId areaId, bool visible)
+{
+  CHECK_THREAD_CHECKER(m_threadChecker, ());
+  auto const * area = GetArea(areaId);
+  if (area == nullptr || area->m_visible == visible)
+    return;
+  GetAreaForEdit(areaId)->m_visible = visible;
+}
+
 void BookmarkManager::MoveTrack(kml::TrackId trackID, kml::MarkGroupId curGroupID, kml::MarkGroupId newGroupID)
 {
   CHECK_THREAD_CHECKER(m_threadChecker, ());
@@ -1753,20 +1821,7 @@ m2::RectD BookmarkManager::GetCategoryRect(kml::MarkGroupId categoryId, bool add
   for (auto trackId : category->GetUserLines())
     categoryRect.Add(GetTrack(trackId)->GetLimitRect());
   for (auto areaId : category->GetUserAreas())
-  {
-    auto const * area = GetArea(areaId);
-    CHECK(area, (areaId));
-    for (auto const & polygon : area->m_polygons)
-    {
-      ASSERT_GREATER_OR_EQUAL(polygon.m_outer.size(), 3, (areaId));
-      for (auto const & point : polygon.m_outer)
-        categoryRect.Add(mercator::FromLatLon(point.m_latLon));
-      // Holes may lie outside their shell.
-      for (auto const & hole : polygon.m_holes)
-        for (auto const & point : hole)
-          categoryRect.Add(mercator::FromLatLon(point.m_latLon));
-    }
-  }
+    categoryRect.Add(GetAreaRect(areaId));
   return categoryRect;
 }
 
@@ -3271,7 +3326,16 @@ void BookmarkManager::MarksChangesTracker::OnAddArea(kml::AreaId areaId)
 void BookmarkManager::MarksChangesTracker::OnDeleteArea(kml::AreaId areaId)
 {
   if (m_createdAreas.erase(areaId) == 0)
+  {
+    m_updatedAreas.erase(areaId);
     m_removedAreas.insert(areaId);
+  }
+}
+
+void BookmarkManager::MarksChangesTracker::OnUpdateArea(kml::AreaId areaId)
+{
+  if (!m_createdAreas.contains(areaId))
+    m_updatedAreas.insert(areaId);
 }
 
 void BookmarkManager::MarksChangesTracker::OnAddGroup(kml::MarkGroupId groupId)
@@ -3358,6 +3422,14 @@ void BookmarkManager::MarksChangesTracker::AcceptDirtyItems()
   }
   m_updatedLines.swap(dirtyLines);
 
+  // Areas have no dirty flag: an area is changed once it's taken for edit.
+  for (auto const areaId : m_updatedAreas)
+  {
+    auto const groupId = m_bmManager->GetAreaGroupId(areaId);
+    ASSERT_NOT_EQUAL(groupId, kml::kInvalidMarkGroupId, (areaId));
+    m_updatedGroups.insert(groupId);
+  }
+
   for (auto const markId : m_createdMarks)
   {
     auto const mark = m_bmManager->GetMark(markId);
@@ -3407,6 +3479,7 @@ void BookmarkManager::MarksChangesTracker::ResetChanges()
 
   m_createdAreas.clear();
   m_removedAreas.clear();
+  m_updatedAreas.clear();
 
   m_attachedBookmarks.clear();
   m_detachedBookmarks.clear();
@@ -3455,6 +3528,9 @@ void BookmarkManager::MarksChangesTracker::AddChanges(MarksChangesTracker const 
 
   for (auto const areaId : changes.m_createdAreas)
     OnAddArea(areaId);
+
+  for (auto const areaId : changes.m_updatedAreas)
+    OnUpdateArea(areaId);
 
   for (auto const areaId : changes.m_removedAreas)
     OnDeleteArea(areaId);
@@ -3542,8 +3618,19 @@ void BookmarkManager::EditSession::DeleteTrack(kml::TrackId trackId)
   m_bmManager.DeleteTrack(trackId);
 }
 
+void BookmarkManager::EditSession::DeleteArea(kml::AreaId areaId)
+{
+  m_bmManager.DeleteArea(areaId);
+}
+
+kml::AreaData * BookmarkManager::EditSession::GetAreaForEdit(kml::AreaId areaId)
+{
+  return m_bmManager.GetAreaForEdit(areaId);
+}
+
 void BookmarkManager::EditSession::DeleteBookmarksAndTracks(kml::MarkIdCollection const & bookmarkIds,
-                                                            kml::TrackIdCollection const & trackIds)
+                                                            kml::TrackIdCollection const & trackIds,
+                                                            kml::AreaIdCollection const & areaIds)
 {
   bool deletedBookmark = false;
   for (auto const markId : bookmarkIds)
@@ -3558,6 +3645,10 @@ void BookmarkManager::EditSession::DeleteBookmarksAndTracks(kml::MarkIdCollectio
     if (m_bmManager.HasTrack(trackId))
       m_bmManager.DeleteTrack(trackId);
 
+  for (auto const areaId : areaIds)
+    if (m_bmManager.GetArea(areaId) != nullptr)
+      m_bmManager.DeleteArea(areaId);
+
   // DeleteBookmark() stashes the last deleted bookmark so the Place Page can restore it, and a batch offers no
   // such undo. Reset only when this batch really stashed something: a tracks-only batch, or one whose bookmark
   // ids all turned out to be stale, must leave an unrelated single deletion's undo alone.
@@ -3567,7 +3658,8 @@ void BookmarkManager::EditSession::DeleteBookmarksAndTracks(kml::MarkIdCollectio
 
 void BookmarkManager::EditSession::MoveBookmarksAndTracks(kml::MarkIdCollection const & bookmarkIds,
                                                           kml::TrackIdCollection const & trackIds,
-                                                          kml::MarkGroupId newGroupId)
+                                                          kml::MarkGroupId newGroupId,
+                                                          kml::AreaIdCollection const & areaIds)
 {
   // The destination comes from a category list the UI snapshotted, so it can already be deleted; attaching to it
   // would fail a CHECK deeper down.
@@ -3596,10 +3688,18 @@ void BookmarkManager::EditSession::MoveBookmarksAndTracks(kml::MarkIdCollection 
     if (curGroupId != newGroupId)
       m_bmManager.MoveTrack(trackId, curGroupId, newGroupId);
   }
+
+  for (auto const areaId : areaIds)
+  {
+    auto const curGroupId = m_bmManager.GetAreaGroupId(areaId);
+    if (curGroupId != kml::kInvalidMarkGroupId && curGroupId != newGroupId)
+      m_bmManager.MoveArea(areaId, curGroupId, newGroupId);
+  }
 }
 
 void BookmarkManager::EditSession::SetBookmarksAndTracksColor(kml::MarkIdCollection const & bookmarkIds,
-                                                              kml::TrackIdCollection const & trackIds, dp::Color color)
+                                                              kml::TrackIdCollection const & trackIds, dp::Color color,
+                                                              kml::AreaIdCollection const & areaIds)
 {
   bool recoloredBookmark = false;
   for (auto const markId : bookmarkIds)
@@ -3614,6 +3714,10 @@ void BookmarkManager::EditSession::SetBookmarksAndTracksColor(kml::MarkIdCollect
   for (auto const trackId : trackIds)
     if (auto * track = m_bmManager.GetTrackForEdit(trackId))
       track->SetColor(color);
+
+  for (auto const areaId : areaIds)
+    if (auto * area = m_bmManager.GetAreaForEdit(areaId))
+      SetAreaColor(area->m_style, color);
 
   // The last edited bookmark color seeds the next new bookmark, so a batch that recolored tracks only - or whose
   // bookmark ids were all stale - must not move it. Reaching a live bookmark is enough: the user picked this color
@@ -3635,6 +3739,11 @@ void BookmarkManager::EditSession::SetIsVisible(kml::MarkGroupId groupId, bool v
 void BookmarkManager::EditSession::SetTrackVisibility(kml::TrackId trackId, bool visible)
 {
   m_bmManager.SetTrackVisibility(trackId, visible);
+}
+
+void BookmarkManager::EditSession::SetAreaVisibility(kml::AreaId areaId, bool visible)
+{
+  m_bmManager.SetAreaVisibility(areaId, visible);
 }
 
 void BookmarkManager::EditSession::MoveBookmark(kml::MarkId bmID, kml::MarkGroupId curGroupID,

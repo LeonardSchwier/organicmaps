@@ -132,22 +132,25 @@ public:
     void DeleteUserMark(kml::MarkId markId);
     void DeleteBookmark(kml::MarkId bmId);
     void DeleteTrack(kml::TrackId trackId);
+    void DeleteArea(kml::AreaId areaId);
 
     /// Batch counterparts of the single-item operations above, for a multi-select UI to call.
     /// Ids that no longer exist are skipped, because the caller acts on a UI snapshot that can lag the core
     /// state. Holding one session for the whole batch is the point: the kml files are written, and observers
     /// notified, once instead of once per item.
     /// @note Prefer Framework::DeleteBookmarksAndTracks(), which also closes a Place Page showing a deleted item.
-    void DeleteBookmarksAndTracks(kml::MarkIdCollection const & bookmarkIds, kml::TrackIdCollection const & trackIds);
+    void DeleteBookmarksAndTracks(kml::MarkIdCollection const & bookmarkIds, kml::TrackIdCollection const & trackIds,
+                                  kml::AreaIdCollection const & areaIds = {});
     void MoveBookmarksAndTracks(kml::MarkIdCollection const & bookmarkIds, kml::TrackIdCollection const & trackIds,
-                                kml::MarkGroupId newGroupId);
+                                kml::MarkGroupId newGroupId, kml::AreaIdCollection const & areaIds = {});
     void SetBookmarksAndTracksColor(kml::MarkIdCollection const & bookmarkIds, kml::TrackIdCollection const & trackIds,
-                                    dp::Color color);
+                                    dp::Color color, kml::AreaIdCollection const & areaIds = {});
 
     void ClearGroup(kml::MarkGroupId groupId);
 
     void SetIsVisible(kml::MarkGroupId groupId, bool visible);
     void SetTrackVisibility(kml::TrackId trackId, bool visible);
+    void SetAreaVisibility(kml::AreaId areaId, bool visible);
 
     void MoveBookmark(kml::MarkId bmID, kml::MarkGroupId curGroupID, kml::MarkGroupId newGroupID);
     /// @todo Get data by value and make moves by call-chain.
@@ -162,6 +165,9 @@ public:
     void AttachTrack(kml::TrackId trackId, kml::MarkGroupId groupId);
     void DetachTrack(kml::TrackId trackId, kml::MarkGroupId groupId);
     void ChangeTrackColor(kml::TrackId trackId, dp::Color color);
+
+    /// Name, description and style of the area. Its group and visibility change via the calls above.
+    kml::AreaData * GetAreaForEdit(kml::AreaId areaId);
 
     void SetCategoryName(kml::MarkGroupId categoryId, std::string const & name);
     void SetCategoryDescription(kml::MarkGroupId categoryId, std::string const & desc);
@@ -224,6 +230,9 @@ public:
   Track const * GetTrack(kml::TrackId trackId) const;
   kml::AreaData const * GetArea(kml::AreaId areaId) const;
   kml::AreaIdSet const & GetAreaIds(kml::MarkGroupId groupId) const;
+  /// @returns kInvalidMarkGroupId for a deleted area.
+  kml::MarkGroupId GetAreaGroupId(kml::AreaId areaId) const;
+  m2::RectD GetAreaRect(kml::AreaId areaId) const;
 
   kml::MarkIdSet const & GetUserMarkIds(kml::MarkGroupId groupId) const;
   kml::TrackIdSet const & GetTrackIds(kml::MarkGroupId groupId) const;
@@ -467,6 +476,7 @@ private:
 
     void OnAddArea(kml::AreaId areaId);
     void OnDeleteArea(kml::AreaId areaId);
+    void OnUpdateArea(kml::AreaId areaId);
 
     void OnAddGroup(kml::MarkGroupId groupId);
     void OnDeleteGroup(kml::MarkGroupId groupId);
@@ -601,6 +611,11 @@ private:
   void DeleteTrack(kml::TrackId trackId);
   void MoveTrack(kml::TrackId trackID, kml::MarkGroupId curGroupID, kml::MarkGroupId newGroupID);
   void ChangeTrackColor(kml::TrackId trackId, dp::Color color);
+
+  kml::AreaData * GetAreaForEdit(kml::AreaId areaId);
+  void DeleteArea(kml::AreaId areaId);
+  void MoveArea(kml::AreaId areaId, kml::MarkGroupId curGroupId, kml::MarkGroupId newGroupId);
+  void SetAreaVisibility(kml::AreaId areaId, bool visible);
 
   void ClearGroup(kml::MarkGroupId groupId);
   void UpdateBookmarkCategory(kml::MarkGroupId groupId, kml::CategoryData && data);
